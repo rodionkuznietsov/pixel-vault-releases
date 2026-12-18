@@ -15,7 +15,7 @@ on:
         required: true
         type: string
 permissions:
-  contents: read
+  contents: write
 jobs:
   verify:
     runs-on: ubuntu-24.04
@@ -47,7 +47,7 @@ jobs:
               if not r['draft']:
                   assert re.fullmatch(r'pv-[1-9][0-9]{0,9}',r['tag_name']) and int(r['tag_name'][3:])<code
           candidates=[r for r in releases if r['draft'] and not r['prerelease'] and r['name']==os.environ['RELEASE_TITLE'] and (r['tag_name']==f'pv-{code}' or r['tag_name'].startswith('untagged-'))]
-          assert len(candidates)==1
+          assert len(candidates)==1, f"Expected one matching draft, found {len(candidates)}"
           assets=candidates[0]['assets']
           for name in ['pixel-vault.apk','update.json']:
               matches=[a['id'] for a in assets if a['name']==name]
