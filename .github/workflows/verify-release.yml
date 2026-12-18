@@ -25,14 +25,18 @@ jobs:
       RELEASE_TITLE: ${{ inputs.release_title }}
       EXPECTED_SHA256: ${{ inputs.expected_sha256 }}
     steps:
-      - uses: android-actions/setup-android@v3
       - name: Verify draft only (never publishes)
         run: |
           set -euo pipefail
           [[ "$VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]]
           [[ "$EXPECTED_SHA256" =~ ^[a-f0-9]{64}$ ]]
-          sdkmanager 'build-tools;35.0.0'
-          export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)
+          test -x "$SDKMANAGER"
+          if [ ! -x "$SDK_ROOT/build-tools/35.0.0/apksigner" ]; then
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" "build-tools;35.0.0"
+          fi
+          export PATH="$SDK_ROOT/build-tools/35.0.0:$PATH"
           gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --slurp > releases.json
           python3 - <<'PY'
           import os,json,re
