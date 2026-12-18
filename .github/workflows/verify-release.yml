@@ -6,6 +6,10 @@ on:
         description: Expected Android versionCode
         required: true
         type: string
+      release_title:
+        description: Exact draft release title
+        required: true
+        type: string
       expected_sha256:
         description: SHA256 of tested APK
         required: true
@@ -14,12 +18,14 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION_CODE: ${{ inputs.version_code }}
+      RELEASE_TITLE: ${{ inputs.release_title }}
       EXPECTED_SHA256: ${{ inputs.expected_sha256 }}
     steps:
+      - uses: android-actions/setup-android@v3
       - name: Verify draft only (never publishes)
         run: |
           set -euo pipefail
@@ -36,7 +42,7 @@ jobs:
           for r in releases:
               if not r['draft']:
                   assert re.fullmatch(r'pv-[1-9][0-9]{0,9}',r['tag_name']) and int(r['tag_name'][3:])<code
-          candidates=[r for r in releases if r['draft'] and not r['prerelease'] and (r['tag_name']==f'pv-{code}' or r['tag_name'].startswith('untagged-'))]
+          candidates=[r for r in releases if r['draft'] and not r['prerelease'] and r['name']==os.environ['RELEASE_TITLE'] and (r['tag_name']==f'pv-{code}' or r['tag_name'].startswith('untagged-'))]
           assert len(candidates)==1
           assets=candidates[0]['assets']
           for name in ['pixel-vault.apk','update.json']:
