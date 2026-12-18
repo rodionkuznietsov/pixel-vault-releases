@@ -1,0 +1,66 @@
+name: Verify Pixel Vault draft
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: Expected Android versionCode
+        required: true
+        type: string
+      expected_sha256:
+        description: SHA256 of tested APK
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION_CODE: ${{ inputs.version_code }}
+      EXPECTED_SHA256: ${{ inputs.expected_sha256 }}
+    steps:
+      - name: Verify draft only (never publishes)
+        run: |
+          set -euo pipefail
+          [[ "$VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]]
+          [[ "$EXPECTED_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          sdkmanager 'build-tools;35.0.0'
+          export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --slurp > releases.json
+          python3 - <<'PY'
+          import os,json,re
+          code=int(os.environ['VERSION_CODE'])
+          assert 12<code<=2147483647
+          releases=[r for page in json.load(open('releases.json')) for r in page]
+          for r in releases:
+              if not r['draft']:
+                  assert re.fullmatch(r'pv-[1-9][0-9]{0,9}',r['tag_name']) and int(r['tag_name'][3:])<code
+          candidates=[r for r in releases if r['draft'] and not r['prerelease'] and (r['tag_name']==f'pv-{code}' or r['tag_name'].startswith('untagged-'))]
+          assert len(candidates)==1
+          assets=candidates[0]['assets']
+          for name in ['pixel-vault.apk','update.json']:
+              matches=[a['id'] for a in assets if a['name']==name]
+              assert len(matches)==1 and isinstance(matches[0],int)
+              open(name+'.id','w').write(str(matches[0]))
+          PY
+          for file in pixel-vault.apk update.json; do
+            id=$(cat "$file.id")
+            gh api "repos/$GITHUB_REPOSITORY/releases/assets/$id" -H 'Accept: application/octet-stream' > "$file"
+          done
+          apksigner verify --verbose --print-certs pixel-vault.apk > certs
+          aapt dump badging pixel-vault.apk > badging
+          python3 - <<'PY'
+          import os,re,json,hashlib
+          from pathlib import Path
+          app='com.pixelvault.mobile.fix'
+          cert='4e9bcd82196a0e2f411839923e8e0f28ebd411b7ed6a3f7d770815e4e2de3319'
+          code=int(os.environ['VERSION_CODE'])
+          assert re.findall(r'^Signer #[0-9]+ certificate SHA-256 digest: ([a-fA-F0-9]{64})$',Path('certs').read_text(),re.M)==[cert]
+          b=Path('badging').read_text().splitlines()[0]
+          assert b.startswith(f"package: name='{app}' versionCode='{code}'") and ' split=' not in b
+          digest=hashlib.sha256(Path('pixel-vault.apk').read_bytes()).hexdigest()
+          assert digest==os.environ['EXPECTED_SHA256']
+          assert json.load(open('update.json'))==dict(applicationId=app,versionCode=code,certificateSha256=cert,sha256=digest,asset='pixel-vault.apk')
+          print('Verified signing certificate, package, version and APK checksum. Publish only after device testing.')
+          PY
